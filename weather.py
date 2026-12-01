@@ -50,7 +50,7 @@ def request(url, params):
     host = url.split('/')[2]
     until = cooldown.get(host, 0) if isinstance(cooldown, dict) else 0
     if type(until) in (int, float) and until > time.time():
-        raise network.NetworkError('Provider cooling down', int(until-time.time()))
+        raise network.NetworkError(f'Weather provider cooling down after errors; retrying in {max(1, int(until-time.time()))}s', int(until-time.time()))
     try:
         return network.request(url, params)
     except network.NetworkError as error:
@@ -190,9 +190,17 @@ def cached_forecast(city):
     return None
 
 
+def _failure_message(error):
+    """User-facing reason; NetworkError reasons are fixed strings without location data."""
+    if isinstance(error, network.NetworkError):
+        return error.reason
+    return "Weather connection unavailable"
+
+
 def weather_for(city, *, refresh=False, network=False, required=False):
     """Refresh when requested, with a validated per-city cache as offline fallback."""
     cached = cached_forecast(city)
+    failure = None
     if cached and (not refresh or time.time()-cached.get("updated", 0) < MIN_REFRESH_SECONDS):
         return cached
     if network:
@@ -212,7 +220,7 @@ def weather_for(city, *, refresh=False, network=False, required=False):
                         save_json(cache_for(city), latest)
                         return latest
                     if required: raise
-                    return {"city":city,"stale":True,"error":"Weather connection unavailable"}
+                    return {"city":city,"stale":True,"error":_failure_message(error)}
                 # A reachable provider can still return an older observation. Keep
                 # the better validated cache, including its honest freshness state.
                 previous_time = newest.get('data', {}).get('current', {}).get('time_utc') if newest else None
@@ -234,13 +242,14 @@ def weather_for(city, *, refresh=False, network=False, required=False):
             if required: raise OSError("Weather update already in progress; please retry")
         except Exception as error:
             report_error('weather.refresh', error)
+            failure = _failure_message(error)
             if cached:
                 cached["stale"] = True
                 # A failed competing worker must never overwrite a newer cache.
                 return cached
             if required:
                 raise
-    return cached or {"city": city, "error": "Weather connection unavailable", "stale": True}
+    return cached or {"city": city, "error": failure or "Weather connection unavailable", "stale": True}
 
 
 def main(args):

@@ -204,6 +204,7 @@ Rectangle {
 
   Process {
     id: worker
+    stderr: SplitParser { onRead: data => console.warn("[owee:forecast-map]", data) }
     property bool timedOut: false
     onRunningChanged: if(running)requestDeadline.restart();else requestDeadline.stop()
     property string action: ""

@@ -1,6 +1,8 @@
 """Bounded HTTPS JSON transport for the public weather services."""
 import json
 import math
+import socket
+import ssl
 import time
 from typing import Any, Mapping, NoReturn
 from datetime import datetime, timezone
@@ -14,11 +16,25 @@ LIMIT = 1_000_000
 USER_AGENT = 'OWEE/1.3 (non-commercial desktop weather)'
 
 
+def _connection_reason(exc: BaseException) -> str:
+    cause = getattr(exc, 'reason', exc)
+    if isinstance(cause, (TimeoutError, socket.timeout)):
+        return 'Weather request timed out'
+    if isinstance(cause, socket.gaierror):
+        return 'Weather server name could not be resolved (DNS/offline)'
+    if isinstance(cause, ssl.SSLError):
+        return 'Secure connection to weather server failed (TLS)'
+    if isinstance(cause, ConnectionRefusedError):
+        return 'Weather server refused the connection'
+    return 'Weather connection unavailable'
+
+
 class NetworkError(OSError):
-    def __init__(self, reason: str, retry_after: int = 0) -> None:
+    def __init__(self, reason: str, retry_after: int = 0, status: int = 0) -> None:
         super().__init__(reason)
         self.reason = reason
         self.retry_after = retry_after
+        self.status = status
 
 
 def validate_url(url: str) -> None:
@@ -75,7 +91,13 @@ def request(url: str, params: Mapping[str, Any]) -> dict[str, Any]:
             if attempt == 0 and exc.code in (429, 500, 502, 503, 504) and delay <= 2 and time.monotonic()+delay+3 < deadline:
                 time.sleep(delay)
                 continue
-            raise NetworkError('Provider rate limit' if exc.code == 429 else 'Weather HTTP error', delay) from exc
+            if exc.code == 429:
+                reason = 'Provider rate limit (HTTP 429)'
+            elif exc.code >= 500:
+                reason = f'Weather provider unavailable (HTTP {exc.code})'
+            else:
+                reason = f'Weather provider rejected request (HTTP {exc.code})'
+            raise NetworkError(reason, delay, exc.code) from exc
         except (URLError, TimeoutError) as exc:
-            raise NetworkError('Weather connection unavailable') from exc
+            raise NetworkError(_connection_reason(exc)) from exc
     raise NetworkError('Weather connection unavailable')

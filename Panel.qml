@@ -278,6 +278,7 @@ Panel {
 
   Process {
     id: worker
+    stderr: SplitParser { onRead: data => console.warn("[owee:weather]", data) }
     property string action: ""
     onRunningChanged: if(running)weatherDeadline.restart();else weatherDeadline.stop()
     onExited: {
@@ -318,6 +319,7 @@ Panel {
   Timer { id: airDeadline; interval: 12000; onTriggered: airWorker.running=false }
   Process {
     id: airWorker
+    stderr: SplitParser { onRead: data => console.warn("[owee:weather]", data) }
     property string requestKey: ""
     onRunningChanged: if(running)airDeadline.restart();else airDeadline.stop()
     stdout: StdioCollector {
@@ -331,6 +333,7 @@ Panel {
   Timer { id: citySearchDelay; interval: 300; onTriggered: root.startSearch() }
   Process {
     id: citySearchWorker
+    stderr: SplitParser { onRead: data => console.warn("[owee:weather]", data) }
     property int revision: -1
     property string query: ""
     onRunningChanged: if(running)searchDeadline.restart();else searchDeadline.stop()

@@ -124,6 +124,7 @@ Rectangle {
 
   Process {
     id: worker
+    stderr: SplitParser { onRead: data => console.warn("[owee:radar]", data) }
     property bool timedOut: false
     onRunningChanged: if(running) {timedOut=false;requestDeadline.restart()} else requestDeadline.stop()
     property string action: ""
